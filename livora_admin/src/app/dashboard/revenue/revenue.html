@@ -57,6 +57,10 @@
     </div>
   </div>
 
+  @if (loadError) {
+    <div style="margin: 0 0 16px; padding: 10px 14px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 13px;">{{ loadError }}</div>
+  }
+
   <!-- Stats Grid -->
   <div class="stats-grid">
     @for (card of stats; track card.title) {
@@ -68,7 +72,7 @@
           <span class="stat-title">{{ card.title }}</span>
           <h3 class="stat-value">{{ card.value }}</h3>
           <span class="stat-trend neutral">
-            <span class="trend-badge">{{ card.change }}</span>
+            <span class="trend-badge" [style.color]="card.isPositive ? null : '#b91c1c'">{{ card.change }}</span>
             <span class="trend-text">{{ card.subtext }}</span>
           </span>
         </div>
@@ -85,36 +89,45 @@
       </div>
       <div class="chart-summary-note">
         <span class="dot-indicator"></span>
-        <span>Thời gian thực</span>
+        <span>Đơn đã giao trong kỳ</span>
       </div>
     </div>
 
-    <div class="chart-empty-state">
-      <div class="chart-visual-placeholder">
-        <div class="chart-axis-y">
-          <span>100M</span>
-          <span>50M</span>
-          <span>10M</span>
-          <span>0 ₫</span>
-        </div>
-        <div class="chart-canvas-mock">
-          <div class="chart-grid-line"></div>
-          <div class="chart-grid-line"></div>
-          <div class="chart-grid-line"></div>
-          <div class="chart-baseline"></div>
+    @if (hasChartData) {
+      <div style="display: flex; align-items: flex-end; gap: 4px; height: 220px; padding: 12px 4px 0; overflow-x: auto;">
+        @for (bar of monthlyData; track bar.label) {
+          <div style="flex: 1 0 18px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%;"
+               [title]="bar.label + ': ' + bar.revenue.toLocaleString('vi-VN') + ' ₫ (' + bar.orders + ' đơn)'">
+            @if (bar.revenue > 0) {
+              <span style="font-size: 10px; color: #64748b; margin-bottom: 2px;">{{ formatShortMoney(bar.revenue) }}</span>
+            }
+            <div [style.height.%]="barHeight(bar.revenue)" style="width: 100%; max-width: 36px; background: #704b4a; border-radius: 4px 4px 0 0; min-height: 1px;"></div>
+            <span style="font-size: 10px; color: #64748b; margin-top: 4px; white-space: nowrap;">{{ bar.label }}</span>
+          </div>
+        }
+      </div>
+    } @else {
+      <div class="chart-empty-state">
+        <div class="chart-visual-placeholder">
+          <div class="chart-canvas-mock">
+            <div class="chart-grid-line"></div>
+            <div class="chart-grid-line"></div>
+            <div class="chart-grid-line"></div>
+            <div class="chart-baseline"></div>
 
-          <div class="empty-chart-overlay">
-            <div class="empty-chart-icon-box">
-              <i class="bi bi-bar-chart-line"></i>
+            <div class="empty-chart-overlay">
+              <div class="empty-chart-icon-box">
+                <i class="bi bi-bar-chart-line"></i>
+              </div>
+              <h4 class="empty-chart-title">Chưa có phát sinh dữ liệu doanh thu</h4>
+              <p class="empty-chart-desc">
+                Hệ thống chưa ghi nhận đơn hàng giao thành công nào trong khoảng thời gian đã chọn để vẽ biểu đồ.
+              </p>
             </div>
-            <h4 class="empty-chart-title">Chưa có phát sinh dữ liệu doanh thu</h4>
-            <p class="empty-chart-desc">
-              Hệ thống chưa ghi nhận đơn hàng hoặc giao dịch thanh toán thành công nào trong khoảng thời gian đã chọn để vẽ biểu đồ tăng trưởng.
-            </p>
           </div>
         </div>
       </div>
-    </div>
+    }
   </div>
 
   <!-- Transactions Table Section -->

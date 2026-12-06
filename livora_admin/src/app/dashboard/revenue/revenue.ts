@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -27,7 +27,7 @@ export interface RevenueTransaction {
 }
 
 export interface MonthlyRevenueItem {
-  month: string;
+  label: string;
   revenue: number;
   orders: number;
 }
@@ -41,6 +41,9 @@ export interface MonthlyRevenueItem {
 })
 export class Revenue implements OnInit {
   private http = inject(HttpClient);
+  // The app is zoneless: async HTTP callbacks must ask Angular to re-render.
+  private cdr = inject(ChangeDetectorRef);
+  loadError = '';
 
   // Selected Time Period
   selectedPeriod: RevenuePeriod = 'month';
@@ -51,7 +54,7 @@ export class Revenue implements OnInit {
     {
       title: 'TỔNG DOANH THU',
       value: '0 ₫',
-      change: '+12%',
+      change: '',
       icon: 'bi-cash-coin',
       isPositive: true,
       subtext: 'Đơn hàng thành công',
@@ -59,7 +62,7 @@ export class Revenue implements OnInit {
     {
       title: 'ĐƠN HÀNG THÀNH CÔNG',
       value: '0',
-      change: '+8%',
+      change: '',
       icon: 'bi-bag-check',
       isPositive: true,
       subtext: 'Đơn đã giao',
@@ -67,7 +70,7 @@ export class Revenue implements OnInit {
     {
       title: 'GIÁ TRỊ ĐƠN TRUNG BÌNH',
       value: '0 ₫',
-      change: '+5%',
+      change: '',
       icon: 'bi-receipt',
       isPositive: true,
       subtext: 'Doanh thu / đơn',
@@ -75,7 +78,7 @@ export class Revenue implements OnInit {
     {
       title: 'KHÁCH HÀNG MUA HÀNG',
       value: '0',
-      change: '+15%',
+      change: '',
       icon: 'bi-people',
       isPositive: true,
       subtext: 'Tổng khách hàng',
@@ -83,7 +86,7 @@ export class Revenue implements OnInit {
   ];
 
   monthlyData: MonthlyRevenueItem[] = [];
-  maxMonthlyRevenue: number = 10000000;
+  maxMonthlyRevenue: number = 0;
 
   // Transactions list
   transactions: RevenueTransaction[] = [];
@@ -105,71 +108,90 @@ export class Revenue implements OnInit {
 
   loadRevenueData(): void {
     this.isLoading = true;
-    this.http.get<any>(`${environment.apiBaseUrl}/dashboard/revenue?year=${this.selectedYear}`).subscribe({
+    this.loadError = '';
+    const url = `${environment.apiBaseUrl}/dashboard/revenue?period=${this.selectedPeriod}&year=${this.selectedYear}`;
+    this.http.get<any>(url).subscribe({
       next: (res) => {
         this.isLoading = false;
         if (res && res.success && res.data) {
-          const { summary, monthlyData, recentTransactions } = res.data;
+          const { summary, change, chart, recentTransactions } = res.data;
+          const money = (v: number) => Number(v || 0).toLocaleString('vi-VN') + ' ₫';
 
           this.stats = [
             {
               title: 'TỔNG DOANH THU',
-              value: Number(summary.totalRevenue || 0).toLocaleString('vi-VN') + ' ₫',
-              change: '+14.2%',
+              value: money(summary.totalRevenue),
+              ...this.trend(change?.totalRevenue),
               icon: 'bi-cash-coin',
-              isPositive: true,
               subtext: `${summary.deliveredOrders || 0} đơn đã giao`,
             },
             {
               title: 'ĐƠN HÀNG THÀNH CÔNG',
               value: String(summary.deliveredOrders || 0),
-              change: '+8.5%',
+              ...this.trend(change?.deliveredOrders),
               icon: 'bi-bag-check',
-              isPositive: true,
-              subtext: `Trên tổng ${summary.totalOrders || 0} đơn`,
+              subtext: `Trên tổng ${summary.totalOrders || 0} đơn trong kỳ`,
             },
             {
               title: 'GIÁ TRỊ ĐƠN TRUNG BÌNH',
-              value: Number(summary.averageOrderValue || 0).toLocaleString('vi-VN') + ' ₫',
-              change: '+6.1%',
+              value: money(summary.averageOrderValue),
+              ...this.trend(change?.averageOrderValue),
               icon: 'bi-receipt',
-              isPositive: true,
-              subtext: 'Quy mô chi tiêu trung bình',
+              subtext: 'Doanh thu / đơn đã giao',
             },
             {
               title: 'KHÁCH HÀNG MUA HÀNG',
-              value: String(summary.totalCustomers || 0),
-              change: '+18%',
+              value: String(summary.buyingCustomers || 0),
+              ...this.trend(change?.buyingCustomers),
               icon: 'bi-people',
-              isPositive: true,
-              subtext: 'Hồ sơ người dùng kích hoạt',
+              subtext: 'Khách có đơn đã giao trong kỳ',
             },
           ];
 
-          this.monthlyData = monthlyData || [];
-          this.maxMonthlyRevenue = Math.max(
-            ...this.monthlyData.map((m) => m.revenue),
-            10000000
-          );
+          this.monthlyData = Array.isArray(chart) ? chart : [];
+          this.maxMonthlyRevenue = Math.max(...this.monthlyData.map((m) => m.revenue), 0);
 
-          if (Array.isArray(recentTransactions)) {
-            this.transactions = recentTransactions.map((tx: any) => ({
-              id: tx.id || tx._id,
-              orderCode: tx.orderCode,
-              customerName: tx.customerName,
-              paymentMethod: this.formatPaymentMethod(tx.paymentMethod),
-              createdAt: tx.createdAt ? new Date(tx.createdAt).toLocaleDateString('vi-VN') : '',
-              amount: tx.amount || 0,
-              status: tx.status === 'delivered' ? 'Hoàn thành' : 'Đang xử lý',
-            }));
-          }
+          this.transactions = (Array.isArray(recentTransactions) ? recentTransactions : []).map((tx: any) => ({
+            id: tx.id || tx._id,
+            orderCode: tx.orderCode,
+            customerName: tx.customerName,
+            paymentMethod: this.formatPaymentMethod(tx.paymentMethod),
+            createdAt: tx.createdAt ? new Date(tx.createdAt).toLocaleDateString('vi-VN') : '',
+            amount: tx.amount || 0,
+            status: tx.status === 'delivered' ? 'Hoàn thành' : 'Đang xử lý',
+          }));
         }
+        this.cdr.markForCheck();
       },
       error: (err) => {
         this.isLoading = false;
-        console.warn('Lỗi khi tải báo cáo doanh thu:', err.message);
+        this.loadError = err?.status === 401 || err?.status === 403
+          ? 'Phiên đăng nhập quản trị đã hết hạn. Vui lòng đăng nhập lại.'
+          : 'Không tải được số liệu từ máy chủ. Bấm "Làm mới dữ liệu" để thử lại.';
+        this.cdr.markForCheck();
       },
     });
+  }
+
+  /** Nhãn % so với kỳ trước; để trống khi kỳ trước chưa có số liệu để so sánh. */
+  private trend(pct: number | null | undefined): { change: string; isPositive: boolean } {
+    if (pct === null || pct === undefined) return { change: 'Chưa có kỳ trước', isPositive: true };
+    return { change: `${pct >= 0 ? '+' : ''}${pct}% so với kỳ trước`, isPositive: pct >= 0 };
+  }
+
+  get hasChartData(): boolean {
+    return this.monthlyData.some((m) => m.revenue > 0);
+  }
+
+  barHeight(revenue: number): number {
+    return this.maxMonthlyRevenue > 0 ? Math.max(2, Math.round((revenue / this.maxMonthlyRevenue) * 100)) : 0;
+  }
+
+  formatShortMoney(v: number): string {
+    if (v >= 1e9) return (v / 1e9).toFixed(1).replace(/\.0$/, '') + ' tỷ';
+    if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + ' tr';
+    if (v >= 1e3) return Math.round(v / 1e3) + 'k';
+    return String(v);
   }
 
   private formatPaymentMethod(m: string): string {
@@ -225,7 +247,7 @@ export class Revenue implements OnInit {
 
   setPeriod(period: RevenuePeriod): void {
     this.selectedPeriod = period;
-    this.showToast(`Đã chuyển bộ lọc: ${this.getPeriodLabel(period)}`);
+    this.loadRevenueData();
   }
 
   getPeriodLabel(period: RevenuePeriod): string {
@@ -253,6 +275,7 @@ export class Revenue implements OnInit {
     }
     this.toastTimeout = setTimeout(() => {
       this.toastMessage = null;
+      this.cdr.markForCheck();
     }, 3200);
   }
 }

@@ -1,5 +1,9 @@
 const express = require('express');
 const router = express.Router();
+const requireAdmin = require('../middleware/requireAdmin');
+
+// Business reports are internal: only signed-in staff may read them.
+router.use(requireAdmin);
 const {
   getRevenueReport,
   getProductPerformanceReport,
