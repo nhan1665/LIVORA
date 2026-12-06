@@ -18,6 +18,9 @@
   </div>
 
   <!-- Metric Cards -->
+  @if (loadError) {
+    <div style="margin: 0 0 16px; padding: 10px 14px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 13px;">{{ loadError }}</div>
+  }
   <div class="kpi-grid">
     <div class="kpi-box">
       <div class="kpi-icon-wrap icon-money">
@@ -58,8 +61,8 @@
       </div>
       <div class="kpi-text">
         <span class="kpi-label">VÒNG QUAY TỒN KHO</span>
-        <h3 class="kpi-val val-green">{{ summary.inventoryTurnoverRate }}</h3>
-        <span class="kpi-note">Mức lưu chuyển ổn định</span>
+        <h3 class="kpi-val val-green">{{ summary.inventoryTurnoverRate ?? '—' }}</h3>
+        <span class="kpi-note">Số lượng đã bán / số lượng đang tồn</span>
       </div>
     </div>
   </div>
@@ -112,7 +115,7 @@
             <img [src]="item.thumbnail || 'https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=100'" alt="" class="prod-thumb" />
             <div class="prod-details">
               <span class="prod-name">{{ item.name }}</span>
-              <span class="prod-meta">SKU: {{ item.sku }} · Giá niêm yết: {{ formatCurrency(item.price) }}</span>
+              <span class="prod-meta">SKU: {{ item.sku }} · Giá bán: {{ formatCurrency(item.price) }}</span>
             </div>
             <div class="prod-stats">
               <span class="stock-pill" [class.stock-zero]="item.stock === 0">
@@ -139,6 +142,9 @@
     </div>
 
     <div class="cat-grid">
+      @if (categoryPerformance.length === 0) {
+        <p style="font-size: 13px; color: #64748b;">Chưa có sản phẩm nào để thống kê theo danh mục.</p>
+      }
       @for (cat of categoryPerformance; track cat.name) {
         <div class="cat-item">
           <div class="cat-head">

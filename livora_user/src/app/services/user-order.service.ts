@@ -39,6 +39,9 @@ export interface UserOrder {
     address: string;
   };
   createdAt: string;
+  // Có khi đơn đã có yêu cầu hoàn tiền (backend gắn từ collection Refunds)
+  hasRefund?: boolean;
+  refundStatus?: 'pending' | 'completed' | 'rejected' | '';
 }
 
 @Injectable({

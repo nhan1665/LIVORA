@@ -17,6 +17,10 @@
     </div>
   </div>
 
+  @if (loadError) {
+    <div style="margin: 0 0 16px; padding: 10px 14px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 13px;">{{ loadError }}</div>
+  }
+
   <!-- KPI Grid -->
   <div class="kpi-grid">
     <div class="kpi-box">
@@ -37,7 +41,7 @@
       <div class="kpi-text">
         <span class="kpi-label">GIÁ TRỊ VÒNG ĐỜI (AVG LTV)</span>
         <h3 class="kpi-val val-money">{{ formatCurrency(summary.averageCustomerLtv) }}</h3>
-        <span class="kpi-note">Chi tiêu bình quân / khách</span>
+        <span class="kpi-note">Chi tiêu bình quân / khách đã mua</span>
       </div>
     </div>
 
@@ -48,7 +52,7 @@
       <div class="kpi-text">
         <span class="kpi-label">TỶ LỆ KHÁCH QUAY LẠI MUA</span>
         <h3 class="kpi-val val-green">{{ summary.repeatCustomerRate }}</h3>
-        <span class="kpi-note">Mua từ 2 đơn hàng trở lên</span>
+        <span class="kpi-note">Khách đã mua có từ 2 đơn trở lên</span>
       </div>
     </div>
 
@@ -59,7 +63,7 @@
       <div class="kpi-text">
         <span class="kpi-label">KHÁCH HÀNG VIP</span>
         <h3 class="kpi-val">{{ summary.vipCustomerCount }} KH</h3>
-        <span class="kpi-note note-gold">Đóng góp 58% tổng doanh thu</span>
+        <span class="kpi-note note-gold">Đóng góp {{ summary.vipRevenueShare }} doanh thu đã giao</span>
       </div>
     </div>
   </div>
@@ -104,6 +108,7 @@
       </div>
 
       <div class="geo-list">
+        <p *ngIf="geographicSales.length === 0" class="text-muted" style="font-size: 13px;">Chưa có đơn hàng nào để thống kê theo tỉnh/thành.</p>
         <div class="geo-item" *ngFor="let g of geographicSales; let idx = index">
           <div class="geo-header">
             <span class="geo-rank">#{{ idx + 1 }}</span>
@@ -112,7 +117,7 @@
             <span class="geo-revenue font-bold">{{ formatCurrency(g.revenue) }}</span>
           </div>
           <div class="geo-bar-bg">
-            <div class="geo-bar-fill" [style.width.%]="idx === 0 ? 100 : (idx === 1 ? 75 : (idx === 2 ? 45 : (idx === 3 ? 30 : 20)))"></div>
+            <div class="geo-bar-fill" [style.width.%]="geoBarWidth(g.revenue)"></div>
           </div>
         </div>
       </div>
@@ -135,7 +140,7 @@
           <div class="cx-body">
             <span class="cx-title">Điểm Đánh Giá Sản Phẩm</span>
             <h4 class="cx-val">{{ summary.avgSatisfactionRating }}</h4>
-            <span class="cx-desc">Dựa trên toàn bộ phản hồi từ khách hàng</span>
+            <span class="cx-desc">Trung bình {{ summary.totalReviews }} đánh giá của khách hàng</span>
           </div>
         </div>
 
@@ -155,9 +160,9 @@
             <i class="bi bi-clock-history"></i>
           </div>
           <div class="cx-body">
-            <span class="cx-title">Thời Gian Phản Hồi CSKH</span>
-            <h4 class="cx-val">&lt; 15 phút</h4>
-            <span class="cx-desc">Xử lý liên hệ &amp; hỗ trợ tư vấn</span>
+            <span class="cx-title">Liên Hệ Chưa Xử Lý</span>
+            <h4 class="cx-val">{{ summary.openContacts }}</h4>
+            <span class="cx-desc">Trên tổng {{ summary.totalContacts }} liên hệ (mới + đang xử lý)</span>
           </div>
         </div>
 
@@ -166,9 +171,9 @@
             <i class="bi bi-check2-circle"></i>
           </div>
           <div class="cx-body">
-            <span class="cx-title">Tỷ Lệ Giải Quyết Khiếu Nại</span>
-            <h4 class="cx-val text-green">98.5%</h4>
-            <span class="cx-desc">Khách hàng hài lòng sau xử lý sự vụ</span>
+            <span class="cx-title">Tỷ Lệ Liên Hệ Đã Giải Quyết</span>
+            <h4 class="cx-val text-green">{{ summary.contactResolutionRate ?? 'Chưa có liên hệ' }}</h4>
+            <span class="cx-desc">Liên hệ ở trạng thái "Đã xử lý"</span>
           </div>
         </div>
       </div>

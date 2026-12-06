@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
@@ -10,9 +10,8 @@ export interface TopSpaceItem {
   style: string;
   thumbnail: string;
   hotspotsCount: number;
-  viewCount: number;
-  estimatedOrders: number;
-  estimatedRevenue: number;
+  linkedOrders: number;
+  linkedRevenue: number;
 }
 
 export interface StylePopularityItem {
@@ -36,6 +35,9 @@ export interface RoomDistributionItem {
 })
 export class DashboardSpaces implements OnInit {
   private http = inject(HttpClient);
+  // The app is zoneless: async HTTP callbacks must ask Angular to re-render.
+  private cdr = inject(ChangeDetectorRef);
+  loadError = '';
 
   isLoading = true;
   summary = {
@@ -43,7 +45,8 @@ export class DashboardSpaces implements OnInit {
     totalHotspots: 0,
     avgHotspotsPerSpace: '0',
     comboCrossSellRate: '0%',
-    totalInteractions: 0,
+    customerDesigns: 0,
+    deliveredOrders: 0,
   };
 
   topSpaces: TopSpaceItem[] = [];
@@ -56,21 +59,26 @@ export class DashboardSpaces implements OnInit {
 
   fetchData(): void {
     this.isLoading = true;
+    this.loadError = '';
     const apiUrl = `${environment.apiBaseUrl}/dashboard/spaces`;
 
     this.http.get<{ success: boolean; data: any }>(apiUrl).subscribe({
       next: (res) => {
         if (res.success && res.data) {
-          this.summary = res.data.summary || this.summary;
+          this.summary = { ...this.summary, ...(res.data.summary || {}) };
           this.topSpaces = res.data.topSpaces || [];
           this.stylePopularity = res.data.stylePopularity || [];
           this.roomDistribution = res.data.roomDistribution || [];
         }
         this.isLoading = false;
+        this.cdr.markForCheck();
       },
       error: (err) => {
-        console.error('Lỗi khi tải dữ liệu không gian 3D:', err);
         this.isLoading = false;
+        this.loadError = err?.status === 401 || err?.status === 403
+          ? 'Phiên đăng nhập quản trị đã hết hạn. Vui lòng đăng nhập lại.'
+          : 'Không tải được số liệu từ máy chủ. Bấm "Làm mới" để thử lại.';
+        this.cdr.markForCheck();
       },
     });
   }

@@ -2,8 +2,8 @@
   <!-- Header -->
   <div class="dash-head">
     <div>
-      <h1 class="dash-title">Hiệu Quả Không Gian 3D &amp; Cảm Hứng AR</h1>
-      <p class="dash-subtitle">Đo lường mức độ tương tác trực quan 3D, tỷ lệ mua trọn gói (cross-sell combo) và thị hiếu nội thất.</p>
+      <h1 class="dash-title">Hiệu Quả Không Gian Thiết Kế</h1>
+      <p class="dash-subtitle">Số sản phẩm gắn trong không gian, đơn đã giao có chứa các sản phẩm đó và tỷ lệ mua kèm (tính từ dữ liệu thật).</p>
     </div>
     <div class="dash-actions">
       <button type="button" class="btn-action btn-sec" (click)="exportReport()">
@@ -16,6 +16,10 @@
       </button>
     </div>
   </div>
+
+  @if (loadError) {
+    <div style="margin: 0 0 16px; padding: 10px 14px; border-radius: 8px; background: #fef2f2; color: #991b1b; font-size: 13px;">{{ loadError }}</div>
+  }
 
   <!-- KPI Grid -->
   <div class="kpi-grid">
@@ -57,9 +61,9 @@
         <i class="bi bi-eye-fill"></i>
       </div>
       <div class="kpi-text">
-        <span class="kpi-label">TƯƠNG TÁC XEM PHÒNG 3D</span>
-        <h3 class="kpi-val">{{ summary.totalInteractions | number }}</h3>
-        <span class="kpi-note">Lượt khám phá góc nhìn 360&deg;</span>
+        <span class="kpi-label">THIẾT KẾ CỦA KHÁCH</span>
+        <h3 class="kpi-val">{{ summary.customerDesigns | number }}</h3>
+        <span class="kpi-note">Không gian do khách hàng tự tạo</span>
       </div>
     </div>
   </div>
@@ -68,8 +72,8 @@
   <div class="card-box">
     <div class="card-head">
       <div>
-        <h2 class="card-title">Top Không Gian 3D Tạo Ra Giá Trị Đơn Hàng Cao Nhất</h2>
-        <p class="card-subtitle">Những phòng mẫu được khách hàng trải nghiệm và quyết định đặt mua combo nhiều nhất.</p>
+        <h2 class="card-title">Top Không Gian Theo Doanh Thu Sản Phẩm Gắn Kèm</h2>
+        <p class="card-subtitle">Đơn đã giao có chứa ít nhất một sản phẩm được gắn trong không gian (hệ thống chưa ghi nhận lượt xem).</p>
       </div>
       <span class="badge-status">Dữ liệu thời gian thực</span>
     </div>
@@ -82,9 +86,8 @@
             <th>Loại Phòng</th>
             <th>Phong Cách</th>
             <th class="text-center">Số SP Ghim</th>
-            <th class="text-right">Lượt Xem 3D</th>
-            <th class="text-right">Đơn Chuyển Đổi</th>
-            <th class="text-right">Doanh Thu Ước Tính</th>
+            <th class="text-right">Đơn Có Sản Phẩm</th>
+            <th class="text-right">Doanh Thu Sản Phẩm</th>
           </tr>
         </thead>
         <tbody>
@@ -98,12 +101,11 @@
             <td><span class="room-tag">{{ space.roomType }}</span></td>
             <td><span class="style-text">{{ space.style }}</span></td>
             <td class="text-center font-semibold">{{ space.hotspotsCount }} SP</td>
-            <td class="text-right">{{ space.viewCount | number }}</td>
-            <td class="text-right font-semibold text-success">{{ space.estimatedOrders }} đơn</td>
-            <td class="text-right font-bold text-money">{{ formatCurrency(space.estimatedRevenue) }}</td>
+            <td class="text-right font-semibold text-success">{{ space.linkedOrders }} đơn</td>
+            <td class="text-right font-bold text-money">{{ formatCurrency(space.linkedRevenue) }}</td>
           </tr>
           <tr *ngIf="topSpaces.length === 0">
-            <td colspan="7" class="text-center py-4 text-muted">Chưa có dữ liệu không gian mẫu.</td>
+            <td colspan="6" class="text-center py-4 text-muted">Chưa có dữ liệu không gian.</td>
           </tr>
         </tbody>
       </table>
@@ -116,15 +118,16 @@
     <div class="card-box">
       <div class="card-head">
         <div>
-          <h2 class="card-title">Thị Hiếu Phong Cách Thiết Kế</h2>
-          <p class="card-subtitle">Tỷ lệ quan tâm và tìm kiếm của khách hàng theo trường phái nội thất.</p>
+          <h2 class="card-title">Sản Phẩm Được Gắn Nhiều Nhất</h2>
+          <p class="card-subtitle">Số không gian có gắn sản phẩm (tỷ lệ trên tổng số không gian).</p>
         </div>
       </div>
       <div class="style-list">
+        <p *ngIf="stylePopularity.length === 0" class="text-muted" style="font-size: 13px;">Chưa có sản phẩm nào được gắn vào không gian.</p>
         <div class="style-item" *ngFor="let s of stylePopularity">
           <div class="style-info">
             <span class="style-title">{{ s.name }}</span>
-            <span class="style-meta">{{ s.count }} phòng ({{ s.percentage }}%)</span>
+            <span class="style-meta">{{ s.count }} không gian ({{ s.percentage }}%)</span>
           </div>
           <div class="prog-bar-bg">
             <div class="prog-bar-fill" [style.width.%]="s.percentage"></div>
@@ -142,6 +145,7 @@
         </div>
       </div>
       <div class="room-grid">
+        <p *ngIf="roomDistribution.length === 0" class="text-muted" style="font-size: 13px;">Chưa có không gian nào.</p>
         <div class="room-card" *ngFor="let r of roomDistribution">
           <div class="room-card-head">
             <i class="bi bi-door-open-fill text-gold"></i>

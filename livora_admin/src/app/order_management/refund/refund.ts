@@ -1,4 +1,5 @@
 import { Component, OnInit, ChangeDetectorRef, inject } from '@angular/core';
+import { environment } from '../../../environments/environment';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -396,7 +397,7 @@ export class RefundComponent implements OnInit {
   openCurrentPolicyFile(): void {
     if (!this.currentPolicy) return;
     const url = this.currentPolicy.fileUrl
-      ? (this.currentPolicy.fileUrl.startsWith('http') ? this.currentPolicy.fileUrl : `https://livora-backend-t8w8.onrender.com${this.currentPolicy.fileUrl}`)
+      ? (this.currentPolicy.fileUrl.startsWith('http') ? this.currentPolicy.fileUrl : `${environment.apiBaseUrl.replace(/\/api\/?$/, '')}${this.currentPolicy.fileUrl}`)
       : this.currentPolicy.fileData;
     if (!url) return;
 

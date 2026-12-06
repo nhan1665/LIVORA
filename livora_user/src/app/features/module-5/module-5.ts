@@ -810,7 +810,9 @@ export class Module5 implements OnInit {
 
     try {
       const order = this.selectedOrderForRefund;
-      const phone = this.authService.currentUser()?.phone || (order.customerInfo as any)?.phone || '';
+      // The backend identifies the owner from the login token; the phone sent is the one on the
+      // order (the recipient phone can differ from the account phone).
+      const phone = order.customerInfo?.phone || this.authService.currentUser()?.phone || '';
       const token = this.authService.token;
       const res = await fetch(`${environment.apiBaseUrl}/refunds`, {
         method: 'POST',
@@ -839,6 +841,7 @@ export class Module5 implements OnInit {
 
       this.isRefundModalOpen = false;
       this.selectedOrderForRefund = null;
+      this.loadUserOrders();
       alert(`Yêu cầu hoàn tiền cho đơn hàng #${order.orderCode} đã được gửi thành công! Kế toán LIVORA sẽ liên hệ và xử lý chuyển tiền trong 24h làm việc.`);
     } catch {
       this.refundModalError = 'Có lỗi xảy ra khi kết nối máy chủ. Vui lòng thử lại.';

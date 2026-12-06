@@ -1,10 +1,13 @@
 const fs = require('fs');
+const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const path = require('path');
 const Refund = require('../models/Refund');
 const Order = require('../models/Order');
 const Policy = require('../models/Policy');
 const Footer = require('../models/Footer');
+const Customer = require('../models/Customer');
+const Employee = require('../models/Employee');
 const { logActivityInternal } = require('./activityLogController');
 const { createNotification } = require('./notificationController');
 const { sendSuccess, sendPaginated, sendError } = require('../utils/responseHelper');
@@ -20,7 +23,8 @@ const getRefunds = async (req, res) => {
     const filter = {};
 
     if (search && search.trim()) {
-      const term = search.trim();
+      // The admin table shows a derived code "REF-<orderCode>"; accept it as a search term too.
+      const term = search.trim().replace(/^REF-/i, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
         { orderCode: { $regex: term, $options: 'i' } },
         { customerName: { $regex: term, $options: 'i' } },
@@ -105,15 +109,52 @@ const getRefunds = async (req, res) => {
   }
 };
 
+const digitsOnly = (value) => String(value || '').replace(/\D/g, '');
+
+/**
+ * Work out who is submitting a refund request from the bearer token (if any).
+ * - employee token  -> { role: 'admin' }
+ * - customer token  -> { role: 'customer', customer }
+ * - no / bad token  -> { role: 'guest' }
+ * A token that is present but invalid or points at a missing account is rejected,
+ * so a stale session never silently downgrades to guest.
+ */
+const resolveRefundActor = async (req) => {
+  const token = /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '')?.[1];
+  if (!token) return { role: 'guest' };
+  let claims;
+  try {
+    claims = jwt.verify(token, process.env.JWT_SECRET);
+  } catch (_) {
+    return { error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.', status: 401 };
+  }
+  if (!mongoose.isValidObjectId(claims.id)) {
+    return { error: 'Phiên đăng nhập không hợp lệ.', status: 401 };
+  }
+  if (claims.role === 'customer') {
+    const customer = await Customer.findById(claims.id).lean();
+    if (!customer) return { error: 'Tài khoản không còn tồn tại.', status: 401 };
+    return { role: 'customer', customer };
+  }
+  const employee = await Employee.findById(claims.id).lean();
+  if (!employee) return { error: 'Tài khoản quản trị không còn tồn tại.', status: 403 };
+  return { role: 'admin', employee };
+};
+
 /**
  * @desc    Create refund request
  * @route   POST /api/refunds
+ * Ownership:
+ * - Admin (employee token): may file for any order; phone is not required.
+ * - Logged-in customer: the order must belong to their account (order.customerId).
+ *   Orders placed without an account are accepted only when the phone matches the order.
+ * - Guest (no token): order code + the phone on the order.
  */
 const createRefund = async (req, res) => {
   try {
     const {
       orderCode,
-      phone,
+      phone = '',
       reason,
       refundType = 'full',
       bankName = '',
@@ -122,19 +163,37 @@ const createRefund = async (req, res) => {
       evidenceImages = [],
     } = req.body;
 
-    if (!orderCode || !phone || !reason) {
-      return sendError(res, 'Vui lòng cung cấp mã đơn hàng, số điện thoại và lý do hoàn tiền.', 400);
+    const actor = await resolveRefundActor(req);
+    if (actor.error) return sendError(res, actor.error, actor.status);
+
+    if (!orderCode || !String(reason || '').trim()) {
+      return sendError(res, 'Vui lòng cung cấp mã đơn hàng và lý do hoàn tiền.', 400);
     }
 
-    const order = await Order.findOne({ orderCode: orderCode.trim() });
+    const code = String(orderCode).trim();
+    const order = await Order.findOne({ orderCode: { $in: [code, code.toUpperCase()] } });
     if (!order) {
       return sendError(res, 'Không tìm thấy đơn hàng với mã đã cung cấp.', 404);
     }
 
     // Order stores the buyer's contact under customerInfo (see models/Order.js).
-    const orderPhone = order.customerInfo?.phone || '';
-    if (!orderPhone || orderPhone.replace(/\D/g, '') !== String(phone).replace(/\D/g, '')) {
-      return sendError(res, 'Số điện thoại không khớp với thông tin đơn hàng.', 400);
+    const orderPhone = digitsOnly(order.customerInfo?.phone);
+    const phoneMatches = (candidate) => Boolean(orderPhone) && digitsOnly(candidate) === orderPhone;
+
+    if (actor.role === 'customer') {
+      const ownsOrder = order.customerId
+        ? String(order.customerId) === String(actor.customer._id)
+        : phoneMatches(phone) || phoneMatches(actor.customer.phone);
+      if (!ownsOrder) {
+        return sendError(res, 'Đơn hàng này không thuộc tài khoản của bạn.', 403);
+      }
+    } else if (actor.role === 'guest') {
+      if (!phone) {
+        return sendError(res, 'Vui lòng cung cấp số điện thoại đặt hàng.', 400);
+      }
+      if (!phoneMatches(phone)) {
+        return sendError(res, 'Số điện thoại không khớp với thông tin đơn hàng.', 400);
+      }
     }
 
     // Các trạng thái được phép yêu cầu hoàn tiền:
@@ -142,12 +201,15 @@ const createRefund = async (req, res) => {
     // 2. confirmed, processing, cancelled: khi đơn hàng ĐÃ THANH TOÁN (paymentStatus = paid)
     const isPaid = order.paymentStatus === 'paid';
     const isDelivered = order.orderStatus === 'delivered';
-    const canRefund = isDelivered || (isPaid && ['confirmed', 'processing', 'cancelled'].includes(order.orderStatus));
+    const canRefund = order.paymentStatus !== 'refunded'
+      && (isDelivered || (isPaid && ['confirmed', 'processing', 'cancelled'].includes(order.orderStatus)));
 
     if (!canRefund) {
       return sendError(
         res,
-        `Đơn hàng ở trạng thái "${order.orderStatus}" (${order.paymentStatus === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán'}) không đủ điều kiện yêu cầu hoàn tiền. Hoàn tiền chỉ áp dụng cho đơn đã giao thành công hoặc đơn đã thanh toán bị hủy.`,
+        order.paymentStatus === 'refunded'
+          ? 'Đơn hàng này đã được hoàn tiền.'
+          : `Đơn hàng ở trạng thái "${order.orderStatus}" (${isPaid ? 'Đã thanh toán' : 'Chưa thanh toán'}) không đủ điều kiện yêu cầu hoàn tiền. Hoàn tiền chỉ áp dụng cho đơn đã giao thành công hoặc đơn đã thanh toán bị hủy.`,
         400
       );
     }
@@ -166,15 +228,18 @@ const createRefund = async (req, res) => {
     const orderTotal = Number(order.totalAmount) || 0;
     const requestedAmount = Number(req.body.amount);
     const refundAmount = (!isNaN(requestedAmount) && requestedAmount > 0)
-      ? requestedAmount
+      ? Math.round(requestedAmount)
       : (refundType === 'full' ? orderTotal : Math.round(orderTotal * 0.5));
+    if (refundAmount > orderTotal) {
+      return sendError(res, 'Số tiền hoàn vượt quá giá trị đơn hàng.', 400);
+    }
 
     const refund = new Refund({
       orderId: order._id,
       orderCode: order.orderCode,
       userId: order.customerId || null,
       customerName: order.customerInfo?.fullName || 'Khách hàng',
-      customerPhone: phone,
+      customerPhone: order.customerInfo?.phone || String(phone).trim(),
       amount: refundAmount,
       reason: reason.trim(),
       refundType,
@@ -201,9 +266,9 @@ const createRefund = async (req, res) => {
       entityType: 'refund',
       entityId: refund._id.toString(),
       entityCode: refund.orderCode,
-      action: 'Khách hàng gửi yêu cầu hoàn tiền',
-      performedBy: refund.customerName,
-      role: 'customer',
+      action: actor.role === 'admin' ? 'Quản trị viên tạo yêu cầu hoàn tiền' : 'Khách hàng gửi yêu cầu hoàn tiền',
+      performedBy: actor.role === 'admin' ? (actor.employee.fullName || actor.employee.email || 'Quản trị viên') : refund.customerName,
+      role: actor.role === 'admin' ? 'admin' : 'customer',
       details: `Yêu cầu hoàn ${refund.amount.toLocaleString('vi-VN')} đ cho đơn ${refund.orderCode}. Lý do: ${refund.reason}`,
     });
 
@@ -212,8 +277,8 @@ const createRefund = async (req, res) => {
         statusHistory: {
           status: order.orderStatus,
           timestamp: new Date(),
-          note: `Khách hàng gửi yêu cầu hoàn tiền: ${reason.trim()}`,
-          actor: 'Customer',
+          note: `${actor.role === 'admin' ? 'Quản trị viên tạo' : 'Khách hàng gửi'} yêu cầu hoàn tiền: ${reason.trim()}`,
+          actor: actor.role === 'admin' ? 'Admin' : 'Customer',
         },
       },
     });

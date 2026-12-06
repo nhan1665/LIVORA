@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
@@ -42,6 +42,9 @@ export interface CategoryPerfItem {
 })
 export class DashboardProducts implements OnInit {
   private http = inject(HttpClient);
+  // The app is zoneless: async HTTP callbacks must ask Angular to re-render.
+  private cdr = inject(ChangeDetectorRef);
+  loadError = '';
 
   isLoading = true;
   summary = {
@@ -50,7 +53,7 @@ export class DashboardProducts implements OnInit {
     lowStockCount: 0,
     outOfStockCount: 0,
     slowMovingCount: 0,
-    inventoryTurnoverRate: '3.4x',
+    inventoryTurnoverRate: null as string | null,
   };
 
   topSelling: TopProductItem[] = [];
@@ -71,20 +74,25 @@ export class DashboardProducts implements OnInit {
 
   loadData(): void {
     this.isLoading = true;
+    this.loadError = '';
     this.http.get<any>(`${environment.apiBaseUrl}/dashboard/products`).subscribe({
       next: (res) => {
         this.isLoading = false;
         if (res && res.success && res.data) {
-          this.summary = res.data.summary || this.summary;
+          this.summary = { ...this.summary, ...(res.data.summary || {}) };
           this.topSelling = res.data.topSelling || [];
           this.lowStockWarnings = res.data.lowStockWarnings || [];
           this.categoryPerformance = res.data.categoryPerformance || [];
           this.bcgMatrix = res.data.bcgMatrix || this.bcgMatrix;
         }
+        this.cdr.markForCheck();
       },
       error: (err) => {
         this.isLoading = false;
-        console.warn('Lỗi tải báo cáo sản phẩm:', err.message);
+        this.loadError = err?.status === 401 || err?.status === 403
+          ? 'Phiên đăng nhập quản trị đã hết hạn. Vui lòng đăng nhập lại.'
+          : 'Không tải được số liệu từ máy chủ. Bấm "Làm mới" để thử lại.';
+        this.cdr.markForCheck();
       },
     });
   }
@@ -111,6 +119,7 @@ export class DashboardProducts implements OnInit {
     this.toastMessage = msg;
     setTimeout(() => {
       this.toastMessage = null;
+      this.cdr.markForCheck();
     }, 3000);
   }
 }
