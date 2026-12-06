@@ -30,12 +30,19 @@ const connectDB = async () => {
     console.log(`📡 Host: ${conn.connection.host}`);
     console.log(`🗄️ Database: ${conn.connection.name}`);
 
-    // Tắt JSON Schema validation cho collection Reviews nếu MongoDB Atlas có validator gây lỗi "Document failed validation"
-    try {
-      await conn.connection.db.command({ collMod: 'Reviews', validationLevel: 'off' });
-      console.log('✅ Collection Reviews validation level set to off.');
-    } catch (collErr) {
-      // Bỏ qua nếu không hỗ trợ hoặc chưa tạo collection
+    // Tắt JSON Schema validation cũ trên MongoDB Atlas (atlas_validators.json) cho các collection
+    // mà model Mongoose đã đổi tên trường, nếu không sẽ lỗi "Document failed validation".
+    // Refunds: validator cũ đòi refundCode/contactPhone/refundAmount/refundMethod, model lưu orderCode/customerPhone/amount.
+    for (const collection of ['Reviews', 'Refunds']) {
+      try {
+        await conn.connection.db.command({ collMod: collection, validationLevel: 'off' });
+        console.log(`✅ Collection ${collection} validation level set to off.`);
+      } catch (collErr) {
+        // Chưa có collection thì bỏ qua; lỗi khác (thiếu quyền...) thì ghi log để còn biết.
+        if (collErr.codeName !== 'NamespaceNotFound') {
+          console.warn(`⚠️ Không tắt được validation của ${collection}:`, collErr.message);
+        }
+      }
     }
 
     return conn;
