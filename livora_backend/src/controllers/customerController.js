@@ -10,6 +10,19 @@ const getCleanCustomerCode = (c) => {
   return `KH-${c._id ? c._id.toString().slice(-4).toUpperCase() : '0001'}`;
 };
 
+const ORDER_STATUS_LABELS = {
+  pending: 'Chờ xác nhận',
+  confirmed: 'Đã xác nhận',
+  processing: 'Đang xử lý',
+  shipping: 'Đang giao',
+  delivered: 'Đã giao',
+  cancelled: 'Đã hủy',
+};
+
+// dd/mm/yyyy theo giờ Việt Nam, để admin hiển thị thẳng.
+const formatDateVN = (d) =>
+  d ? new Date(d).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+
 /**
  * @desc    Get customers list with filter, search, summary & pagination
  * @route   GET /api/customers
@@ -123,22 +136,33 @@ const getCustomerById = async (req, res) => {
       return sendError(res, 'Không tìm thấy khách hàng.', 404);
     }
 
-    // Lấy lịch sử đơn hàng của khách hàng
-    const orders = await Order.find({
-      $or: [{ userId: customer._id }, { 'customerInfo.phone': customer.phone }],
-    })
+    // Lấy lịch sử đơn hàng của khách hàng: đơn lưu khách ở customerId;
+    // số điện thoại là dự phòng cho đơn khách vãng lai chưa gắn customerId.
+    const orderFilter = [{ customerId: customer._id }];
+    if (customer.phone) orderFilter.push({ 'customerInfo.phone': customer.phone });
+    const orders = await Order.find({ $or: orderFilter })
       .sort({ createdAt: -1 })
       .lean();
 
-    const formattedOrders = orders.map((o) => ({
-      id: o._id.toString(),
-      orderCode: o.orderCode,
-      createdAt: o.createdAt,
-      totalAmount: o.finalAmount,
-      status: o.orderStatus,
-      paymentStatus: o.paymentStatus,
-      itemCount: o.items?.reduce((acc, it) => acc + it.quantity, 0) || 0,
-    }));
+    const formattedOrders = orders.map((o) => {
+      const statusLabel = ORDER_STATUS_LABELS[o.orderStatus] || o.orderStatus;
+      return {
+        orderId: o._id.toString(),
+        orderCode: o.orderCode,
+        orderDate: formatDateVN(o.createdAt),
+        productDetails: (o.items || []).map((it) => `${it.productName} x${it.quantity}`).join(', '),
+        totalAmount: o.totalAmount || 0,
+        status: o.paymentStatus === 'refunded' ? `${statusLabel} · Đã hoàn tiền` : statusLabel,
+        orderStatus: o.orderStatus,
+        paymentStatus: o.paymentStatus,
+        itemCount: o.items?.reduce((acc, it) => acc + it.quantity, 0) || 0,
+      };
+    });
+
+    // Đơn đã hoàn tiền hoặc đã hủy không tính vào tổng giá trị.
+    const totalOrderValue = orders
+      .filter((o) => o.paymentStatus !== 'refunded' && o.orderStatus !== 'cancelled')
+      .reduce((sum, o) => sum + (o.totalAmount || 0), 0);
 
     return sendSuccess(res, {
       id: customer._id.toString(),
@@ -153,9 +177,11 @@ const getCustomerById = async (req, res) => {
       gender: customer.gender,
       addresses: customer.addresses || [],
       totalOrders: orders.length,
-      accumulatedSpent: orders.reduce((sum, o) => sum + (o.finalAmount || 0), 0),
+      totalOrderValue,
+      accumulatedSpent: totalOrderValue,
       orders: formattedOrders,
-      createdAt: customer.createdAt,
+      createdAt: formatDateVN(customer.createdAt),
+      registeredAt: customer.customerType === 'registered' ? formatDateVN(customer.createdAt) : '',
     });
   } catch (error) {
     console.error('getCustomerById error:', error);
